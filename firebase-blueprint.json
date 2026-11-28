@@ -1,0 +1,257 @@
+{
+  "entities": {
+    "College": {
+      "title": "College",
+      "description": "Registered college or university tenant in Campus Buddy.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "shortCode": { "type": "string", "minLength": 2, "maxLength": 16 },
+        "city": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "domain": { "type": "string", "minLength": 3, "maxLength": 100 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "shortCode", "city", "domain", "createdBy", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile, college membership, role, and preferences.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 180 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "role": { "type": "string", "enum": ["student", "organizer", "admin"] },
+        "collegeId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "collegeName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "course": { "type": "string", "maxLength": 100 },
+        "department": { "type": "string", "maxLength": 100 },
+        "semester": { "type": "string", "maxLength": 40 },
+        "avatarUrl": { "type": "string", "maxLength": 180000 },
+        "notificationPreferences": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "fullName", "role", "collegeId", "collegeName", "createdAt", "updatedAt"]
+    },
+    "TimetableClass": {
+      "title": "TimetableClass",
+      "description": "Scheduled weekly class entry belonging to a student.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "collegeId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "courseCode": { "type": "string", "maxLength": 24 },
+        "faculty": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "room": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "dayOfWeek": { "type": "string", "enum": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] },
+        "startTime": { "type": "string", "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$" },
+        "endTime": { "type": "string", "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$" },
+        "colorAccent": { "type": "string", "enum": ["indigo", "sky", "emerald", "amber", "violet"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "collegeId", "subject", "faculty", "room", "dayOfWeek", "startTime", "endTime", "createdAt", "updatedAt"]
+    },
+    "StudyTask": {
+      "title": "StudyTask",
+      "description": "Student assignment, exam prep, or coursework task.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "dueDate": { "type": "string", "maxLength": 20 },
+        "priority": { "type": "string", "enum": ["low", "medium", "high"] },
+        "completed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "subject", "dueDate", "priority", "completed", "createdAt", "updatedAt"]
+    },
+    "CampusEvent": {
+      "title": "CampusEvent",
+      "description": "College campus event managed by an organizer or administrator.",
+      "type": "object",
+      "properties": {
+        "collegeId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "organizerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "organizerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "category": { "type": "string", "enum": ["Technical", "Cultural", "Career", "Workshop", "Sports"] },
+        "description": { "type": "string", "minLength": 5, "maxLength": 2000 },
+        "eventDate": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "venue": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "capacity": { "type": "integer" },
+        "registeredCount": { "type": "integer" },
+        "imageUrl": { "type": "string", "maxLength": 180000 },
+        "status": { "type": "string", "enum": ["upcoming", "cancelled", "completed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["collegeId", "organizerId", "organizerName", "title", "category", "description", "eventDate", "venue", "capacity", "registeredCount", "status", "createdAt", "updatedAt"]
+    },
+    "EventRegistration": {
+      "title": "EventRegistration",
+      "description": "Per-student registration document for a campus event.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "collegeId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "attendeeName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "registeredAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventId", "userId", "collegeId", "attendeeName", "registeredAt"]
+    },
+    "LostFoundItem": {
+      "title": "LostFoundItem",
+      "description": "Public campus lost or found item listing with private contact info omitted.",
+      "type": "object",
+      "properties": {
+        "collegeId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reporterId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reporterDisplayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "type": { "type": "string", "enum": ["lost", "found"] },
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "category": { "type": "string", "enum": ["Electronics", "Books & Notes", "ID & Keys", "Accessories", "Other"] },
+        "description": { "type": "string", "minLength": 5, "maxLength": 1500 },
+        "location": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "itemDate": { "type": "string", "maxLength": 30 },
+        "imageUrl": { "type": "string", "maxLength": 180000 },
+        "status": { "type": "string", "enum": ["open", "claimed", "resolved"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["collegeId", "reporterId", "reporterDisplayName", "type", "title", "category", "description", "location", "itemDate", "status", "createdAt", "updatedAt"]
+    },
+    "ItemClaim": {
+      "title": "ItemClaim",
+      "description": "Private verification claim submitted for a lost-and-found listing.",
+      "type": "object",
+      "properties": {
+        "itemId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "collegeId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "claimantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "claimantName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "verificationDetails": { "type": "string", "minLength": 5, "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "moderatorNote": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["itemId", "collegeId", "claimantId", "claimantName", "verificationDetails", "status", "createdAt", "updatedAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Official campus announcement published by a college administrator.",
+      "type": "object",
+      "properties": {
+        "collegeId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "content": { "type": "string", "minLength": 5, "maxLength": 2000 },
+        "priority": { "type": "string", "enum": ["normal", "important", "urgent"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["collegeId", "authorId", "authorName", "title", "content", "priority", "createdAt", "updatedAt"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "User notification entry for classes, events, lost-and-found, or announcements.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "type": { "type": "string", "enum": ["class", "event", "lost_found", "announcement"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "type", "title", "message", "isRead", "createdAt", "updatedAt"]
+    },
+    "AiStudyThread": {
+      "title": "AiStudyThread",
+      "description": "Saved Gemini AI study conversation thread.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "subject": { "type": "string", "maxLength": 100 },
+        "mode": { "type": "string", "enum": ["tutor", "explain", "summarize", "quiz", "exam_prep"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "mode", "createdAt", "updatedAt"]
+    },
+    "AiStudyMessage": {
+      "title": "AiStudyMessage",
+      "description": "Single message turn inside an AI study thread.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "threadId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "content": { "type": "string", "minLength": 1, "maxLength": 20000 },
+        "quizData": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "threadId", "role", "content", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/colleges/{collegeId}": {
+      "schema": { "$ref": "#/entities/College" },
+      "description": "Registered colleges available across the multi-college platform."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profiles and role/college metadata isolated by owner or admin."
+    },
+    "/users/{userId}/timetables/{classId}": {
+      "schema": { "$ref": "#/entities/TimetableClass" },
+      "description": "Student weekly class schedule entries."
+    },
+    "/users/{userId}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/StudyTask" },
+      "description": "Student coursework and exam prep tasks."
+    },
+    "/users/{userId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/NotificationItem" },
+      "description": "User notification center entries."
+    },
+    "/users/{userId}/ai_threads/{threadId}": {
+      "schema": { "$ref": "#/entities/AiStudyThread" },
+      "description": "Saved Gemini AI Study Assistant conversation threads."
+    },
+    "/users/{userId}/ai_threads/{threadId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/AiStudyMessage" },
+      "description": "Ordered chat turns and quiz payloads inside an AI study thread."
+    },
+    "/events/{eventId}": {
+      "schema": { "$ref": "#/entities/CampusEvent" },
+      "description": "Campus events scoped by college."
+    },
+    "/events/{eventId}/registrations/{userId}": {
+      "schema": { "$ref": "#/entities/EventRegistration" },
+      "description": "Event registration records keyed by user UID."
+    },
+    "/lost_found_items/{itemId}": {
+      "schema": { "$ref": "#/entities/LostFoundItem" },
+      "description": "Lost and found item listings without private contact fields."
+    },
+    "/lost_found_items/{itemId}/claims/{claimId}": {
+      "schema": { "$ref": "#/entities/ItemClaim" },
+      "description": "Private ownership verification claims moderated by administrators."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Official college announcements created by administrators."
+    }
+  }
+}

@@ -1,0 +1,558 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Connection health check document
+    match /test/connection {
+      allow get: if true;
+      allow write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Helpers
+    // -------------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isEmailVerified() && request.auth.token.email == 'itzfakexalive@gmail.com';
+    }
+
+    function hasUserDoc() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isEmailVerified() &&
+        (
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+          (hasUserDoc() && userRole() == 'admin')
+        )
+      );
+    }
+
+    function isOrganizerOrAdmin() {
+      return isAdmin() || (isEmailVerified() && hasUserDoc() && userRole() == 'organizer');
+    }
+
+    function isNonEmptyString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints
+    // -------------------------------------------------------------------------
+    function isValidCollege(data) {
+      return data.keys().hasAll(['name', 'shortCode', 'city', 'domain', 'createdBy', 'createdAt']) &&
+        data.keys().hasOnly(['name', 'shortCode', 'city', 'domain', 'createdBy', 'createdAt']) &&
+        isNonEmptyString(data.name, 2, 120) &&
+        isNonEmptyString(data.shortCode, 2, 16) &&
+        isNonEmptyString(data.city, 2, 80) &&
+        isNonEmptyString(data.domain, 3, 100) &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'fullName', 'role', 'collegeId', 'collegeName', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'fullName', 'role', 'collegeId', 'collegeName', 'course', 'department', 'semester', 'avatarUrl', 'notificationPreferences', 'createdAt', 'updatedAt']) &&
+        data.uid == userId &&
+        isNonEmptyString(data.email, 3, 180) &&
+        isNonEmptyString(data.fullName, 1, 100) &&
+        data.role in ['student', 'organizer', 'admin'] &&
+        isValidId(data.collegeId) &&
+        isNonEmptyString(data.collegeName, 1, 120) &&
+        (!('course' in data) || (data.course is string && data.course.size() <= 100)) &&
+        (!('department' in data) || (data.department is string && data.department.size() <= 100)) &&
+        (!('semester' in data) || (data.semester is string && data.semester.size() <= 40)) &&
+        (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 180000)) &&
+        (!('notificationPreferences' in data) || data.notificationPreferences is map) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTimetableClass(data, userId) {
+      return data.keys().hasAll(['userId', 'collegeId', 'subject', 'faculty', 'room', 'dayOfWeek', 'startTime', 'endTime', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['userId', 'collegeId', 'subject', 'courseCode', 'faculty', 'room', 'dayOfWeek', 'startTime', 'endTime', 'colorAccent', 'createdAt', 'updatedAt']) &&
+        data.userId == userId &&
+        isValidId(data.collegeId) &&
+        isNonEmptyString(data.subject, 1, 120) &&
+        (!('courseCode' in data) || (data.courseCode is string && data.courseCode.size() <= 24)) &&
+        isNonEmptyString(data.faculty, 1, 100) &&
+        isNonEmptyString(data.room, 1, 60) &&
+        data.dayOfWeek in ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] &&
+        data.startTime is string && data.startTime.matches('^([01]\\d|2[0-3]):[0-5]\\d$') &&
+        data.endTime is string && data.endTime.matches('^([01]\\d|2[0-3]):[0-5]\\d$') &&
+        (!('colorAccent' in data) || data.colorAccent in ['indigo', 'sky', 'emerald', 'amber', 'violet']) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStudyTask(data, userId) {
+      return data.keys().hasAll(['userId', 'title', 'subject', 'dueDate', 'priority', 'completed', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['userId', 'title', 'subject', 'dueDate', 'priority', 'completed', 'createdAt', 'updatedAt']) &&
+        data.userId == userId &&
+        isNonEmptyString(data.title, 1, 160) &&
+        isNonEmptyString(data.subject, 1, 100) &&
+        isNonEmptyString(data.dueDate, 1, 20) &&
+        data.priority in ['low', 'medium', 'high'] &&
+        data.completed is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCampusEvent(data) {
+      return data.keys().hasAll(['collegeId', 'organizerId', 'organizerName', 'title', 'category', 'description', 'eventDate', 'venue', 'capacity', 'registeredCount', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['collegeId', 'organizerId', 'organizerName', 'title', 'category', 'description', 'eventDate', 'venue', 'capacity', 'registeredCount', 'imageUrl', 'status', 'createdAt', 'updatedAt']) &&
+        isValidId(data.collegeId) &&
+        isValidId(data.organizerId) &&
+        isNonEmptyString(data.organizerName, 1, 100) &&
+        isNonEmptyString(data.title, 2, 140) &&
+        data.category in ['Technical', 'Cultural', 'Career', 'Workshop', 'Sports'] &&
+        isNonEmptyString(data.description, 5, 2000) &&
+        isNonEmptyString(data.eventDate, 4, 40) &&
+        isNonEmptyString(data.venue, 2, 120) &&
+        data.capacity is int && data.capacity >= 1 && data.capacity <= 100000 &&
+        data.registeredCount is int && data.registeredCount >= 0 && data.registeredCount <= data.capacity &&
+        (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 180000)) &&
+        data.status in ['upcoming', 'cancelled', 'completed'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidEventRegistration(data, eventId, userId) {
+      return data.keys().hasAll(['eventId', 'userId', 'collegeId', 'attendeeName', 'registeredAt']) &&
+        data.keys().hasOnly(['eventId', 'userId', 'collegeId', 'attendeeName', 'registeredAt']) &&
+        data.eventId == eventId &&
+        data.userId == userId &&
+        isValidId(data.collegeId) &&
+        isNonEmptyString(data.attendeeName, 1, 100) &&
+        data.registeredAt is timestamp;
+    }
+
+    function isValidLostFoundItem(data) {
+      return data.keys().hasAll(['collegeId', 'reporterId', 'reporterDisplayName', 'type', 'title', 'category', 'description', 'location', 'itemDate', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['collegeId', 'reporterId', 'reporterDisplayName', 'type', 'title', 'category', 'description', 'location', 'itemDate', 'imageUrl', 'status', 'createdAt', 'updatedAt']) &&
+        isValidId(data.collegeId) &&
+        isValidId(data.reporterId) &&
+        isNonEmptyString(data.reporterDisplayName, 1, 100) &&
+        data.type in ['lost', 'found'] &&
+        isNonEmptyString(data.title, 2, 120) &&
+        data.category in ['Electronics', 'Books & Notes', 'ID & Keys', 'Accessories', 'Other'] &&
+        isNonEmptyString(data.description, 5, 1500) &&
+        isNonEmptyString(data.location, 2, 120) &&
+        isNonEmptyString(data.itemDate, 4, 30) &&
+        (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 180000)) &&
+        data.status in ['open', 'claimed', 'resolved'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidItemClaim(data, itemId) {
+      return data.keys().hasAll(['itemId', 'collegeId', 'claimantId', 'claimantName', 'verificationDetails', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['itemId', 'collegeId', 'claimantId', 'claimantName', 'verificationDetails', 'status', 'moderatorNote', 'createdAt', 'updatedAt']) &&
+        data.itemId == itemId &&
+        isValidId(data.collegeId) &&
+        isValidId(data.claimantId) &&
+        isNonEmptyString(data.claimantName, 1, 100) &&
+        isNonEmptyString(data.verificationDetails, 5, 1000) &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        (!('moderatorNote' in data) || (data.moderatorNote is string && data.moderatorNote.size() <= 500)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAnnouncement(data) {
+      return data.keys().hasAll(['collegeId', 'authorId', 'authorName', 'title', 'content', 'priority', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['collegeId', 'authorId', 'authorName', 'title', 'content', 'priority', 'createdAt', 'updatedAt']) &&
+        isValidId(data.collegeId) &&
+        isValidId(data.authorId) &&
+        isNonEmptyString(data.authorName, 1, 100) &&
+        isNonEmptyString(data.title, 2, 140) &&
+        isNonEmptyString(data.content, 5, 2000) &&
+        data.priority in ['normal', 'important', 'urgent'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data, userId) {
+      return data.keys().hasAll(['userId', 'type', 'title', 'message', 'isRead', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['userId', 'type', 'title', 'message', 'isRead', 'createdAt', 'updatedAt']) &&
+        data.userId == userId &&
+        data.type in ['class', 'event', 'lost_found', 'announcement'] &&
+        isNonEmptyString(data.title, 1, 140) &&
+        isNonEmptyString(data.message, 1, 600) &&
+        data.isRead is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAiThread(data, userId) {
+      return data.keys().hasAll(['userId', 'title', 'mode', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['userId', 'title', 'subject', 'mode', 'createdAt', 'updatedAt']) &&
+        data.userId == userId &&
+        isNonEmptyString(data.title, 1, 140) &&
+        (!('subject' in data) || (data.subject is string && data.subject.size() <= 100)) &&
+        data.mode in ['tutor', 'explain', 'summarize', 'quiz', 'exam_prep'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAiMessage(data, userId, threadId) {
+      return data.keys().hasAll(['userId', 'threadId', 'role', 'content', 'createdAt']) &&
+        data.keys().hasOnly(['userId', 'threadId', 'role', 'content', 'quizData', 'createdAt']) &&
+        data.userId == userId &&
+        data.threadId == threadId &&
+        data.role in ['user', 'assistant'] &&
+        isNonEmptyString(data.content, 1, 20000) &&
+        (!('quizData' in data) || data.quizData is map) &&
+        data.createdAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collections
+    // -------------------------------------------------------------------------
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow write: if isAdmin() && isValidId(adminId);
+    }
+
+    match /colleges/{collegeId} {
+      allow get: if isValidId(collegeId) && isSignedIn();
+      allow list: if isSignedIn() && existing().name is string;
+      allow create: if isEmailVerified() &&
+        isValidId(collegeId) &&
+        isValidCollege(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(collegeId) &&
+        isValidCollege(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(collegeId);
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() && existing().uid is string;
+      allow create: if isEmailVerified() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        (incoming().role == 'student' || isAdmin()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isEmailVerified() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            incoming().role == existing().role &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'collegeId', 'collegeName', 'course', 'department', 'semester', 'avatarUrl', 'notificationPreferences', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(userId);
+
+      match /timetables/{classId} {
+        allow get: if isValidId(userId) && isValidId(classId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().userId == request.auth.uid;
+        allow create: if isEmailVerified() &&
+          isValidId(userId) &&
+          isValidId(classId) &&
+          isOwner(userId) &&
+          isValidTimetableClass(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isEmailVerified() &&
+          isValidId(userId) &&
+          isValidId(classId) &&
+          isOwner(userId) &&
+          isValidTimetableClass(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'collegeId', 'subject', 'courseCode', 'faculty', 'room', 'dayOfWeek', 'startTime', 'endTime', 'colorAccent', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(classId) && isOwner(userId);
+      }
+
+      match /tasks/{taskId} {
+        allow get: if isValidId(userId) && isValidId(taskId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().userId == request.auth.uid;
+        allow create: if isEmailVerified() &&
+          isValidId(userId) &&
+          isValidId(taskId) &&
+          isOwner(userId) &&
+          isValidStudyTask(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isEmailVerified() &&
+          isValidId(userId) &&
+          isValidId(taskId) &&
+          isOwner(userId) &&
+          isValidStudyTask(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'subject', 'dueDate', 'priority', 'completed', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(taskId) && isOwner(userId);
+      }
+
+      match /notifications/{notificationId} {
+        allow get: if isValidId(userId) && isValidId(notificationId) && (isOwner(userId) || isAdmin());
+        allow list: if (isOwner(userId) || isAdmin()) && existing().userId == userId;
+        allow create: if isEmailVerified() &&
+          isValidId(userId) &&
+          isValidId(notificationId) &&
+          (isOwner(userId) || isAdmin()) &&
+          isValidNotification(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isEmailVerified() &&
+          isValidId(userId) &&
+          isValidId(notificationId) &&
+          (isOwner(userId) || isAdmin()) &&
+          isValidNotification(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['isRead', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(notificationId) && (isOwner(userId) || isAdmin());
+      }
+
+      match /ai_threads/{threadId} {
+        allow get: if isValidId(userId) && isValidId(threadId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().userId == request.auth.uid;
+        allow create: if isEmailVerified() &&
+          isValidId(userId) &&
+          isValidId(threadId) &&
+          isOwner(userId) &&
+          isValidAiThread(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isEmailVerified() &&
+          isValidId(userId) &&
+          isValidId(threadId) &&
+          isOwner(userId) &&
+          isValidAiThread(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'subject', 'mode', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(threadId) && isOwner(userId);
+
+        match /messages/{messageId} {
+          allow get: if isValidId(userId) && isValidId(threadId) && isValidId(messageId) && isOwner(userId);
+          allow list: if isOwner(userId) && existing().userId == request.auth.uid && existing().threadId == threadId;
+          allow create: if isEmailVerified() &&
+            isValidId(userId) &&
+            isValidId(threadId) &&
+            isValidId(messageId) &&
+            isOwner(userId) &&
+            isValidAiMessage(incoming(), userId, threadId) &&
+            exists(/databases/$(database)/documents/users/$(userId)/ai_threads/$(threadId)) &&
+            incoming().createdAt == request.time;
+          allow delete: if isValidId(userId) && isValidId(threadId) && isValidId(messageId) && isOwner(userId);
+        }
+      }
+    }
+
+    match /events/{eventId} {
+      allow get: if isValidId(eventId) && isSignedIn();
+      allow list: if isSignedIn() && existing().collegeId is string;
+      allow create: if isEmailVerified() &&
+        isValidId(eventId) &&
+        isOrganizerOrAdmin() &&
+        isValidCampusEvent(incoming()) &&
+        incoming().organizerId == request.auth.uid &&
+        incoming().registeredCount == 0 &&
+        incoming().status == 'upcoming' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isEmailVerified() &&
+        isValidId(eventId) &&
+        isValidCampusEvent(incoming()) &&
+        incoming().collegeId == existing().collegeId &&
+        incoming().organizerId == existing().organizerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isOrganizerOrAdmin() &&
+            existing().organizerId == request.auth.uid &&
+            existing().status != 'completed' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'category', 'description', 'eventDate', 'venue', 'capacity', 'imageUrl', 'status', 'updatedAt'
+            ])
+          ) ||
+          (
+            existing().status == 'upcoming' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['registeredCount', 'updatedAt']) &&
+            (
+              (
+                incoming().registeredCount == existing().registeredCount + 1 &&
+                existsAfter(/databases/$(database)/documents/events/$(eventId)/registrations/$(request.auth.uid))
+              ) ||
+              (
+                incoming().registeredCount == existing().registeredCount - 1 &&
+                !existsAfter(/databases/$(database)/documents/events/$(eventId)/registrations/$(request.auth.uid))
+              )
+            )
+          )
+        );
+      allow delete: if isEmailVerified() && isValidId(eventId) && (isAdmin() || (isOrganizerOrAdmin() && existing().organizerId == request.auth.uid));
+
+      match /registrations/{userId} {
+        allow get: if isValidId(eventId) && isValidId(userId) && (
+          isOwner(userId) ||
+          isAdmin() ||
+          (isOrganizerOrAdmin() && get(/databases/$(database)/documents/events/$(eventId)).data.organizerId == request.auth.uid)
+        );
+        allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+        allow create: if isEmailVerified() &&
+          isValidId(eventId) &&
+          isValidId(userId) &&
+          isOwner(userId) &&
+          isValidEventRegistration(incoming(), eventId, userId) &&
+          exists(/databases/$(database)/documents/events/$(eventId)) &&
+          incoming().registeredAt == request.time;
+        allow delete: if isEmailVerified() && isValidId(eventId) && isValidId(userId) && (isOwner(userId) || isAdmin());
+      }
+    }
+
+    match /lost_found_items/{itemId} {
+      allow get: if isValidId(itemId) && isSignedIn();
+      allow list: if isSignedIn() && existing().collegeId is string;
+      allow create: if isEmailVerified() &&
+        isValidId(itemId) &&
+        isValidLostFoundItem(incoming()) &&
+        incoming().reporterId == request.auth.uid &&
+        incoming().status == 'open' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isEmailVerified() &&
+        isValidId(itemId) &&
+        isValidLostFoundItem(incoming()) &&
+        incoming().collegeId == existing().collegeId &&
+        incoming().reporterId == existing().reporterId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            existing().reporterId == request.auth.uid &&
+            existing().status != 'resolved' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'category', 'description', 'location', 'itemDate', 'imageUrl', 'status', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isEmailVerified() && isValidId(itemId) && (isAdmin() || existing().reporterId == request.auth.uid);
+
+      match /claims/{claimId} {
+        allow get: if isValidId(itemId) && isValidId(claimId) && isSignedIn() && (
+          existing().claimantId == request.auth.uid ||
+          isAdmin() ||
+          get(/databases/$(database)/documents/lost_found_items/$(itemId)).data.reporterId == request.auth.uid
+        );
+        allow list: if isSignedIn() && (existing().claimantId == request.auth.uid || isAdmin());
+        allow create: if isEmailVerified() &&
+          isValidId(itemId) &&
+          isValidId(claimId) &&
+          isValidItemClaim(incoming(), itemId) &&
+          incoming().claimantId == request.auth.uid &&
+          incoming().status == 'pending' &&
+          exists(/databases/$(database)/documents/lost_found_items/$(itemId)) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isEmailVerified() &&
+          isValidId(itemId) &&
+          isValidId(claimId) &&
+          isAdmin() &&
+          isValidItemClaim(incoming(), itemId) &&
+          incoming().itemId == existing().itemId &&
+          incoming().collegeId == existing().collegeId &&
+          incoming().claimantId == existing().claimantId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'moderatorNote', 'updatedAt']);
+        allow delete: if isEmailVerified() && isValidId(itemId) && isValidId(claimId) && (isAdmin() || existing().claimantId == request.auth.uid);
+      }
+    }
+
+    match /announcements/{announcementId} {
+      allow get: if isValidId(announcementId) && isSignedIn();
+      allow list: if isSignedIn() && existing().collegeId is string;
+      allow create: if isAdmin() &&
+        isValidId(announcementId) &&
+        isValidAnnouncement(incoming()) &&
+        incoming().authorId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(announcementId) &&
+        isValidAnnouncement(incoming()) &&
+        incoming().collegeId == existing().collegeId &&
+        incoming().authorId == existing().authorId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'priority', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(announcementId);
+    }
+
+    // Collection group list rules (strictly evaluated on resource.data without get())
+    match /{path=**}/registrations/{userId} {
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    match /{path=**}/claims/{claimId} {
+      allow list: if isSignedIn() && (existing().claimantId == request.auth.uid || isAdmin());
+    }
+  }
+}
